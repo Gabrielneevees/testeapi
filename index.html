@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gestão de Tarefas – Sistema A e B</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 1rem;
+      background-color: #f5f5f5;
+    }
+    h1 {
+      color: #333;
+    }
+    form, .tasks, .reports {
+      background-color: #fff;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      padding: 1rem;
+      margin-bottom: 1rem;
+    }
+    label {
+      display: block;
+      margin-top: 0.5rem;
+    }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: 0.5rem;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      box-sizing: border-box;
+    }
+    button {
+      margin-top: 0.5rem;
+      padding: 0.5rem 1rem;
+      border: none;
+      border-radius: 4px;
+      background-color: #1976d2;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #0d47a1;
+    }
+    .task {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid #eee;
+    }
+    .task:last-child {
+      border-bottom: none;
+    }
+    .task.completed span {
+      text-decoration: line-through;
+      color: #888;
+    }
+    .task-actions button {
+      margin-left: 0.5rem;
+      background-color: #e53935;
+    }
+    .task-actions button.mark {
+      background-color: #43a047;
+    }
+    .task-actions button:hover {
+      opacity: 0.9;
+    }
+    .report {
+      padding: 0.5rem 0;
+      border-bottom: 1px solid #eee;
+    }
+  </style>
+</head>
+<body>
+  <h1>Gestão de Tarefas</h1>
+
+  <!-- Formulário para criar uma nova tarefa -->
+  <form id="taskForm">
+    <h2>Criar nova tarefa</h2>
+    <label for="titulo">Título:</label>
+    <input type="text" id="titulo" name="titulo" required>
+    
+    <label for="descricao">Descrição:</label>
+    <textarea id="descricao" name="descricao" rows="3"></textarea>
+    
+    <button type="submit">Adicionar Tarefa</button>
+  </form>
+
+  <!-- Lista de tarefas -->
+  <div class="tasks">
+    <h2>Tarefas</h2>
+    <div id="tasksContainer"></div>
+  </div>
+
+  <!-- Botão para gerar relatório -->
+  <div>
+    <button id="generateReportBtn">Gerar relatório de produtividade</button>
+  </div>
+
+  <!-- Lista de relatórios -->
+  <div class="reports">
+    <h2>Relatórios de Produtividade</h2>
+    <div id="reportsContainer"></div>
+  </div>
+
+  <script>
+    // URLs base das APIs. Ajuste conforme o ambiente em que a API estiver hospedada.
+    const API_TAREFAS = 'http://localhost:8080/tarefas';
+    const API_RELATORIOS = 'http://localhost:8081/relatorios';
+
+    // Listar tarefas ao carregar a página
+    document.addEventListener('DOMContentLoaded', () => {
+      listarTarefas();
+      listarRelatorios();
+    });
+
+    // Manipula o envio do formulário para criar uma nova tarefa
+    document.getElementById('taskForm').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const titulo = document.getElementById('titulo').value.trim();
+      const descricao = document.getElementById('descricao').value.trim();
+      if (!titulo) {
+        alert('O título é obrigatório.');
+        return;
+      }
+      criarTarefa({ titulo, descricao, concluida: false });
+    });
+
+    // Botão para gerar relatório
+    document.getElementById('generateReportBtn').addEventListener('click', () => {
+      gerarRelatorio();
+    });
+
+    /**
+     * Busca a lista de tarefas na API e renderiza na página.
+     */
+    function listarTarefas() {
+      fetch(API_TAREFAS)
+        .then(response => {
+          if (!response.ok) throw new Error('Erro ao listar tarefas');
+          return response.json();
+        })
+        .then(tarefas => {
+          const container = document.getElementById('tasksContainer');
+          container.innerHTML = '';
+          if (tarefas.length === 0) {
+            container.innerHTML = '<p>Nenhuma tarefa cadastrada.</p>';
+            return;
+          }
+          tarefas.forEach(tarefa => {
+            const div = document.createElement('div');
+            div.className = 'task' + (tarefa.concluida ? ' completed' : '');
+            const span = document.createElement('span');
+            span.textContent = `${tarefa.id} - ${tarefa.titulo}`;
+            div.appendChild(span);
+
+            const actions = document.createElement('div');
+            actions.className = 'task-actions';
+            // Botão concluir/desconcluir
+            const toggleBtn = document.createElement('button');
+            toggleBtn.textContent = tarefa.concluida ? 'Desmarcar' : 'Concluir';
+            toggleBtn.className = 'mark';
+            toggleBtn.addEventListener('click', () => atualizarTarefa(tarefa.id, tarefa.concluida));
+            actions.appendChild(toggleBtn);
+            // Botão excluir
+            const deleteBtn = document.createElement('button');
+            deleteBtn.textContent = 'Excluir';
+            deleteBtn.addEventListener('click', () => excluirTarefa(tarefa.id));
+            actions.appendChild(deleteBtn);
+            div.appendChild(actions);
+            container.appendChild(div);
+          });
+        })
+        .catch(error => {
+          console.error(error);
+          alert('Não foi possível carregar as tarefas.');
+        });
+    }
+
+    /**
+     * Envia uma requisição POST para criar uma nova tarefa.
+     * @param {Object} tarefa - Objeto contendo titulo, descricao e concluida.
+     */
+    function criarTarefa(tarefa) {
+      fetch(API_TAREFAS, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(tarefa)
+      })
+      .then(response => {
+        if (!response.ok) throw new Error('Erro ao criar tarefa');
+        return response.json();
+      })
+      .then(data => {
+        document.getElementById('taskForm').reset();
+        listarTarefas();
+        alert('Tarefa criada com sucesso!');
+      })
+      .catch(error => {
+        console.error(error);
+        alert('Erro ao criar a tarefa.');
+      });
+    }
+
+    /**
+     * Envia uma requisição PUT para atualizar o status de conclusão da tarefa.
+     * @param {number} id - ID da tarefa a atualizar.
+     * @param {boolean} atualConcluida - Estado atual de conclusão.
+     */
+    function atualizarTarefa(id, atualConcluida) {
+      const payload = { concluida: !atualConcluida };
+      fetch(`${API_TAREFAS}/${id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      })
+      .then(response => {
+        if (!response.ok) throw new Error('Erro ao atualizar tarefa');
+        return response.json();
+      })
+      .then(data => {
+        listarTarefas();
+      })
+      .catch(error => {
+        console.error(error);
+        alert('Não foi possível atualizar a tarefa.');
+      });
+    }
+
+    /**
+     * Envia uma requisição DELETE para remover uma tarefa.
+     * @param {number} id - ID da tarefa a remover.
+     */
+    function excluirTarefa(id) {
+      if (!confirm('Tem certeza de que deseja excluir esta tarefa?')) return;
+      fetch(`${API_TAREFAS}/${id}`, {
+        method: 'DELETE'
+      })
+      .then(response => {
+        if (response.status === 204) {
+          listarTarefas();
+        } else {
+          throw new Error('Erro ao excluir tarefa');
+        }
+      })
+      .catch(error => {
+        console.error(error);
+        alert('Não foi possível excluir a tarefa.');
+      });
+    }
+
+    /**
+     * Chama o endpoint para gerar um novo relatório de produtividade.
+     */
+    function gerarRelatorio() {
+      fetch(`${API_RELATORIOS}/gerar`, {
+        method: 'POST'
+      })
+      .then(response => {
+        if (response.status === 201) {
+          listarRelatorios();
+          alert('Relatório gerado com sucesso!');
+        } else {
+          throw new Error('Erro ao gerar relatório');
+        }
+      })
+      .catch(error => {
+        console.error(error);
+        alert('Não foi possível gerar o relatório.');
+      });
+    }
+
+    /**
+     * Busca a lista de relatórios salvos e renderiza na página.
+     */
+    function listarRelatorios() {
+      fetch(API_RELATORIOS)
+        .then(response => {
+          if (!response.ok) throw new Error('Erro ao listar relatórios');
+          return response.json();
+        })
+        .then(relatorios => {
+          const container = document.getElementById('reportsContainer');
+          container.innerHTML = '';
+          if (relatorios.length === 0) {
+            container.innerHTML = '<p>Nenhum relatório gerado ainda.</p>';
+            return;
+          }
+          relatorios.forEach(rel => {
+            const div = document.createElement('div');
+            div.className = 'report';
+            div.innerHTML = `<strong>ID:</strong> ${rel.id} | <strong>Data:</strong> ${new Date(rel.dataGeracao).toLocaleString()}<br>` +
+                            `<strong>Total:</strong> ${rel.totalTarefas} | <strong>Concluídas:</strong> ${rel.concluidas} | <strong>Pendentes:</strong> ${rel.pendentes}`;
+            container.appendChild(div);
+          });
+        })
+        .catch(error => {
+          console.error(error);
+          alert('Erro ao carregar relatórios.');
+        });
+    }
+  </script>
+</body>
+</html>
